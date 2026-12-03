@@ -91,6 +91,12 @@ server. **Nothing in the data path touches the cloud.**
   Buildroot image), `tests/e2e/`. See `firmware/pda-k230/README.md`.
 - `android-relay/`: Android relay app (Kotlin): drains the T-Watch over BLE and uploads to
   the server. Protocol: `docs/twatch-ble-protocol.md`. See `android-relay/README.md`.
+- `glasses-g2/`: the Even Realities G2 glasses app (an Even Hub app: TypeScript web app in the
+  Even phone app's WebView, `@evenrealities/even_hub_sdk`; no firmware of ours). Shows Today,
+  calendar, to-dos and conversations from the hub and records from the glasses' mics into
+  Athena (WAV chunks, `kind` conversation or note), all through the hub's existing
+  `/api/codex/*` token routes and "Pair a phone" code. Tested in Even's simulator
+  (`scripts/sim_e2e.py`). See `glasses-g2/README.md`.
 - `meeting-bot/`: Zoom meeting bot: C++ bot on the Zoom Meeting SDK, core upload library,
   tests. See `meeting-bot/README.md`.
 - `messages-relay/`: the messages relay for the owner's always-on Mac (Python 3.8+,
@@ -337,6 +343,7 @@ server. **Nothing in the data path touches the cloud.**
 | MCP tools, their results and links | `server/athena/mcp_server.py` here (contract rules above) |
 | Watch app | `zepp-app/` here |
 | Watch/pendant firmware, BLE protocol, phone and PC relays | this repo (`firmware/`, `android-relay/`, `docs/twatch-ble-protocol.md`) |
+| The G2 glasses app | `glasses-g2/` here (it calls the hub's routes; a new hub route it needs goes in the hub repo) |
 | Text messages: the Mac relay, threads, their summaries | this repo (`messages-relay/`, `server/athena/texts/`, `docs/messages.md`) |
 | Eval questions and scoring | `server/eval/bakeoff.py` here |
 | How Odysseus gates, routes or shows our tools; presets; Odysseus UI views | the hub repo (`SDarioosh/Barvis`) |
@@ -392,6 +399,8 @@ server. **Nothing in the data path touches the cloud.**
   --config server/pyproject.toml firmware/pda-k230`; `shellcheck -x` on `firmware/pda-k230/system`
 - Messages relay (no Mac needed; Python 3.8+): `python -m pytest -q messages-relay` and
   `ruff check messages-relay`
+- G2 glasses app: `cd glasses-g2 && npm ci && npm run typecheck && npm test`; in Even's
+  simulator against the sandbox stack: `glasses-g2/README.md` "Develop and test without glasses"
 - Android relay: `cd android-relay && ./gradlew assembleDebug test lint` (JDK 17+,
   Android SDK platform 35)
 - Optional end-to-end: `server/scripts/smoke_upload.py` against a running
@@ -400,7 +409,8 @@ server. **Nothing in the data path touches the cloud.**
 Skip a check only if its project doesn't exist yet. CI (`.github/workflows/ci.yml`)
 runs the server checks on Python 3.11, the firmware host tests and `idf.py build`, the PC
 relay tests, the messages relay tests on Python 3.8 and 3.12, the K230 PDA's checks (syncd
-on Python 3.10 and 3.12), and the Android build and tests.
+on Python 3.10 and 3.12), the G2 glasses app (typecheck, tests, `.ehpk`), and the Android
+build and tests.
 
 ## Conventions
 

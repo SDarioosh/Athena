@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Athena</title>
+    <style>
+      :root { --text: #232323; --dim: #7b7b7b; --bg: #fff; --surface: #eee; --accent: #fef991; }
+      @media (prefers-color-scheme: dark) { :root { --text: #fff; --dim: #8a8a8a; --bg: #111; --surface: #1a1a1a; } }
+      body { margin: 0; padding: 20px; font: 16px/1.4 system-ui, sans-serif; color: var(--text); background: var(--bg); }
+      h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 4px; }
+      .dim { color: var(--dim); font-size: 13px; }
+      section { background: var(--surface); border-radius: 12px; padding: 16px; margin: 16px 0; }
+      input { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 0; background: rgba(127,127,127,.15); color: inherit; font: inherit; }
+      button { margin-top: 8px; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #232323; font: inherit; font-weight: 500; }
+      button.plain { background: transparent; color: var(--dim); }
+      .bad { color: #c0392b; }
+      code { word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <h1>Athena</h1>
+    <div class="dim" id="paired">…</div>
+
+    <section>
+      <b>Pair with Odysseus</b>
+      <p class="dim">In Odysseus: Settings → Integrations → Pair a phone. Copy the pairing link
+        (it starts with <code>odysseus-pair:v1?</code>) and paste it here. The code works once,
+        for 10 minutes.</p>
+      <input id="pair-link" placeholder="odysseus-pair:v1?url=…&amp;code=…" autocomplete="off" />
+      <button id="pair-btn">Pair</button>
+      <div id="pair-msg" class="dim"></div>
+    </section>
+
+    <section id="paired-box" hidden>
+      <button id="test-btn">Test connection</button>
+      <button id="unpair-btn" class="plain">Unpair</button>
+      <div id="test-msg" class="dim"></div>
+    </section>
+
+    <section>
+      <b>On the glasses</b>
+      <p class="dim">Swipe to move, tap to open, double-tap to go back. Record conversation
+        and Voice note record from the glasses' microphones into Athena.</p>
+      <p class="dim">Odysseus must allow this app's origin (<code>ALLOWED_ORIGINS</code>):
+        <code id="origin"></code></p>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

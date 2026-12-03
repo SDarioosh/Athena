@@ -277,6 +277,31 @@ jobs:
           ruff check --config server/pyproject.toml firmware/recorder/tools/ble_relay.py firmware/recorder/tools/pda_relay.py firmware/recorder/tools/athena_relay firmware/recorder/tools/barvis_relay firmware/recorder/tools/tests
           python -m pytest -q firmware/recorder/tools
 
+  glasses-g2:
+    # Even Realities G2 Even Hub app (TypeScript; no glasses or hub needed)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: glasses-g2/package-lock.json
+      - name: "Typecheck, unit tests, build and pack (placeholder hub address)"
+        working-directory: glasses-g2
+        env:
+          ATHENA_HUB_URL: https://odysseus.example.ts.net
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: athena-glasses-g2-ehpk
+          path: glasses-g2/athena.ehpk
+          if-no-files-found: error
+
   android-relay:
     runs-on: ubuntu-latest
     steps:
