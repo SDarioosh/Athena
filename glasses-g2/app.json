@@ -1,0 +1,20 @@
+{
+  "package_id": "org.athena.glasses",
+  "edition": "202601",
+  "name": "Athena",
+  "version": "0.1.0",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "network",
+      "desc": "Talks to your own Odysseus hub only: your calendar, to-dos and conversations, and uploads recordings to Athena.",
+      "whitelist": ["https://odysseus.example.ts.net"]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Records conversations and voice notes from the glasses into your own Athena server."
+    }
+  ],
+  "supported_languages": ["en"]
+}

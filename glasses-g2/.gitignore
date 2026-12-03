@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.ehpk
+app.packed.json
+test-output/
