@@ -56,7 +56,7 @@ server. **Nothing in the data path touches the cloud.**
 - The module contract is in the hub repo:
   [docs/fork/modules.md](https://github.com/SDarioosh/odysseus-expanded/blob/barvis/docs/fork/modules.md).
   How Odysseus connects to us:
-  [docs/fork/modules/odysseus-sound.md](https://github.com/SDarioosh/odysseus-expanded/blob/barvis/docs/fork/modules/odysseus-sound.md).
+  [docs/fork/modules/athena.md](https://github.com/SDarioosh/odysseus-expanded/blob/barvis/docs/fork/modules/athena.md).
 - Never copy Odysseus code (upstream or our fork) into this repo. Talking over MCP keeps
   the AGPL out of this module.
 
@@ -339,7 +339,7 @@ server. **Nothing in the data path touches the cloud.**
 | Watch/pendant firmware, BLE protocol, phone and PC relays | this repo (`firmware/`, `android-relay/`, `docs/twatch-ble-protocol.md`) |
 | Text messages: the Mac relay, threads, their summaries | this repo (`messages-relay/`, `server/athena/texts/`, `docs/messages.md`) |
 | Eval questions and scoring | `server/eval/bakeoff.py` here |
-| How Odysseus gates, routes or shows our tools; presets; Odysseus UI views | the hub repo (`SDarioosh/Barvis`) |
+| How Odysseus gates, routes or shows our tools; presets; Odysseus UI views | the hub repo (`SDarioosh/odysseus-expanded`) |
 | Upstream Odysseus bugs | the hub repo (offered upstream) |
 
 ## Where you work: the cloud sandbox

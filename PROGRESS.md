@@ -4,7 +4,7 @@ Athena (formerly convo-ai / barvis-ai / barvis-sound / odysseus-sound) is the fi
 [Odysseus](https://github.com/SDarioosh/odysseus-expanded), our Odysseus fork: wearables → local server
 (VAD, whisper.cpp, diarization, llama-server, SQLite) → MCP server → Odysseus. See MISSION.md and AGENTS.md.
 
-_Last updated: 2026-11-14. Shortened: the Done log and each row's full status are in
+_Last updated: 2026-12-03. Shortened: the Done log and each row's full status are in
 [docs/changelog/2026-11.md](docs/changelog/2026-11.md) and [2026-10.md](docs/changelog/2026-10.md), the decisions in [docs/decisions-log.md](docs/decisions-log.md)._
 
 ## Status
@@ -32,7 +32,7 @@ _Last updated: 2026-11-14. Shortened: the Done log and each row's full status ar
 | 11d | T-Watch S3 recorder | built, needs checks on the real watch | `firmware/recorder/boards/twatch_s3/` |
 | 11e | T4-S3 conference recorder | built, on the owner's board, mics not yet wired | `firmware/recorder/boards/t4_s3/` |
 | 11c | Android relay app | built, unit-tested, **needs a real phone** | [android-relay/README.md](android-relay/README.md) |
-| 11d | T5 PDA, phone side | built, unit-tested, not on hardware | [docs/t5-pda-plan.md](docs/t5-pda-plan.md) |
+| 11f | T5 PDA, phone side | built, unit-tested, not on hardware | [docs/t5-pda-plan.md](docs/t5-pda-plan.md) |
 | 12 | One-command deploy | built, **needs the owner's server run** | `server/scripts/deploy.sh`, [server/README.md](server/README.md) |
 | 12b | Docker, step 1 (module containers) | built, **needs the owner's server run** | [server/README.md](server/README.md#docker) |
 | 12c | Athena as its own user on the server (secrets file, DB copy before deploy, fixed network, hardened containers); orchestrator removed | built, **owner: server migration** (hub plan, steps 4-9) | [server/README.md](server/README.md#running-as-a-service-user) |
@@ -100,17 +100,17 @@ _Last updated: 2026-11-14. Shortened: the Done log and each row's full status ar
 - **Owner: transcription quality** (PRs #39 and #42, Server verification): the AMI eval on
   the GPU before/after, switch whisper to large-v3-turbo-q5_0, then the 24 kbps firmware on
   the watch (encode time per frame, drain time, a fictional-speech recording).
-0. **Owner: Server verification** of SDarioosh/barvis-sound#31 (recognition eval with
-   large-v3-turbo, optional pyannote on the GPU) and SDarioosh/barvis-sound#38 (re-summarize a copy of
-   the real DB, bakeoff on the test instance with qwen3.5-35b), then a real-device check:
-   name a speaker once, see the name in the next recording.
+- **Owner: Server verification** of SDarioosh/Athena#31 (recognition eval with
+  large-v3-turbo, optional pyannote on the GPU) and SDarioosh/Athena#38 (re-summarize a copy of
+  the real DB, bakeoff on the test instance with qwen3.5-35b), then a real-device check:
+  name a speaker once, see the name in the next recording.
 - **Owner: voice notes end to end**: buttons and notes are verified on the watch (round 17);
   still to do: drain a note with `ble_relay.py --once` and check it arrives as kind `note`
   with a title and summary.
-0. **Owner: T-Watch Ultra upload path test** (round 12 PR, Server verification): `--list`
-   from the Windows PC works, and so does `--once` into the server (round 14). Still to do:
-   the Android app; report the BLE transfer time (PC: ~2 s per 53 KB chunk incl. upload). Encoder:
-   ~10.3 ms avg per 20 ms frame at 80 MHz (about half a core).
+- **Owner: T-Watch Ultra upload path test** (round 12 PR, Server verification): `--list`
+  from the Windows PC works, and so does `--once` into the server (round 14). Still to do:
+  the Android app; report the BLE transfer time (PC: ~2 s per 53 KB chunk incl. upload). Encoder:
+  ~10.3 ms avg per 20 ms frame at 80 MHz (about half a core).
 1. **Owner: T-Watch Ultra milestone 1 test** (`firmware/recorder/README.md`, PR Server
    verification). Then milestone 2: power baseline (plan §7.3, §8): current for board
    idle, mic on, SD write, screen on; whether I2S PDM RX allows light sleep; whether the
@@ -120,7 +120,7 @@ _Last updated: 2026-11-14. Shortened: the Done log and each row's full status ar
    `http://<server-tailscale-ip>:8000`; the token is in that checkout's `server/.env`.
 3. **Odysseus fork:** citations from 9/20 to ≥ 15/20 (hub `docs/fork/roadmap.md`).
 4. **Owner: server verification** of the failed-summary retry (steps in its PR), and of
-   SDarioosh/Barvis#5 (full eval on the test instance; expect no approvals for read-only
+   SDarioosh/odysseus-expanded#5 (full eval on the test instance; expect no approvals for read-only
    tools and a score ≥ 9/20; steps in that PR).
 5. Build the real T-Rex recording app from the watch-test results.
 6. ~~systemd units for `whisper-server`, `convo-server serve`, and MCP over HTTP.~~ Built
@@ -188,7 +188,7 @@ Still open:
   the real panel look to you (contrast, VCOM 1560 mV, ghosting after a day)?
 - Android app: `docs/android-app-plan.md` (Odysseus WebView shell + the relay in one app).
   Owner decisions in its §10: repo layout, app ID/label, how native, tokens, distribution.
-- Odysseus fork: enable GitHub Actions on `SDarioosh/Barvis` (Actions tab) so CI runs on PRs.
+- Odysseus fork: enable GitHub Actions on `SDarioosh/odysseus-expanded` (Actions tab) so CI runs on PRs.
 - The remaining XIAO pendant decisions in `docs/xiao-esp32s3-sense-plan.md` §10
 (battery/form factor, fallback board, extra parts, microSD). They wait until XIAO work
 starts, after the T-Watch Ultra.

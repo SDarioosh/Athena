@@ -3,8 +3,13 @@
 The Python package is `athena`, with the CLI `athena`. The old names keep working:
 `convo_server` is an alias of the package (`import convo_server.db.store` and
 `python -m convo_server.cli` give the same modules), and the `convo-server` CLI runs the
-same code, so deployed services and cron jobs need no change. The env prefix `CONVO_`
-keeps the project's old name, convo-ai. Don't rename it.
+same code, so deployed services and cron jobs need no change.
+
+Setting names: write `CONVO_*`, as `.env.example` and this README do. Every one is also
+read as `ATHENA_*`, which wins when both are set (`athena/config.py`). The deploy script's
+own settings are the exception: write `ATHENA_*` (`ATHENA_RUNNER`, …); the old
+`BARVIS_SOUND_*` names still work ([Deploy](#deploy-one-command-runs-in-docker) below). Old names are never
+dropped.
 
 Device-agnostic ingestion + processing pipeline. Everything runs on this machine:
 Silero VAD, whisper.cpp, ECAPA speaker embeddings (SpeechBrain), llama-server, SQLite.
