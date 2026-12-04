@@ -121,6 +121,27 @@ describe('Recorder', () => {
     expect(rec.status.done).toBe(true)
   })
 
+  it('says why saving waits, and forgets it once the upload goes through', async () => {
+    const seen: (string | null)[] = []
+    const { hub, rec } = make({ chunkSeconds: 30, sleep: async () => void seen.push(rec.status.message) })
+    hub.fail = [new HubError(0, "can't reach the hub")]
+    await rec.start()
+    for (let i = 0; i < 10; i++) rec.feed(frame())
+    await rec.stop()
+    expect(seen).toEqual(["part 1: can't reach the hub, trying again"])
+    expect(rec.status.done).toBe(true)
+    expect(rec.status.message).toBeNull()
+  })
+
+  it('keeps the stop reason after a retried upload', async () => {
+    const { hub, rec } = make()
+    hub.fail = [new HubError(503, 'Athena down')]
+    await rec.start()
+    for (let i = 0; i < 10; i++) rec.feed(frame())
+    await rec.stop('the app was closed')
+    expect(rec.status.message).toBe('the app was closed')
+  })
+
   it('drops a chunk the hub refuses for good and says so', async () => {
     const { hub, rec } = make()
     hub.fail = [new HubError(400, 'WAV audio must be 16-bit PCM, mono, 16 kHz')]

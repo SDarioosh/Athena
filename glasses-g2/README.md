@@ -45,6 +45,10 @@ firmware's 20 rows turns pages with `‹ Previous` / `Next ›` rows (to-dos) or
 `Older ›` rows (conversations). When a screen can't load, it says why and a tap tries again.
 When the hub can't be reached, Today says so instead of showing an empty day. Every list row
 is cut to 63 UTF-8 bytes: the firmware rejects a whole list with one longer row.
+Today keeps each event and to-do to one line (all-day events included, in time order; more
+than four events say how many more are under Calendar). A to-do is only shown ticked off
+once the hub says it did it. While a recording is saving, its screen says why it's waiting
+(for example, the hub can't be reached) and keeps trying.
 
 Recording: 16 kHz mono PCM from the glasses goes to Athena as 30-second WAV chunks, the same
 format as the Echo, so Athena processes it like any other recording (VAD, whisper,
@@ -89,7 +93,7 @@ Unit tests (no glasses, no hub):
 
 ```bash
 npm ci
-npm run typecheck && npm test    # 54 tests: recorder, hub client, screens, navigation
+npm run typecheck && npm test    # 63 tests: recorder, hub client, screens, navigation
 ```
 
 Even's official simulator (`@evenrealities/evenhub-simulator`, installed as a dev

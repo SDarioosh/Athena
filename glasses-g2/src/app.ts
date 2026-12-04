@@ -305,13 +305,15 @@ export class GlassesApp {
     await this.load(
       'To-dos',
       async () => {
-        if (line.source === 'hub') await this.d.hub!.toggleTodo(line.noteId!, line.index!, true)
-        else await this.d.hub!.completeActionItem(line.itemId!)
+        if (line.source === 'hub') {
+          if (!(await this.d.hub!.toggleTodo(line.noteId!, line.index!, true))) throw new Error('the hub refused the change')
+        } else await this.d.hub!.completeActionItem(line.itemId!)
         line.done = true
         this.setInfo({ ...this.info, open: lines.filter((l) => !l.done).length })
         return todos
       },
       todos,
+      "Couldn't tick it off",
     )
   }
 
@@ -322,16 +324,18 @@ export class GlassesApp {
     const more = list ? list.more.slice(0, list.page + 1) : []
     const shown = have[have.length - 1] ?? []
     const oldest = shown[shown.length - 1]?.started_at
+    // `until` includes its own time, so the ones shown that started then come back too.
+    const again = oldest ? shown.filter((c) => c.started_at === oldest).length : 0
     await this.load(
       'Conversations',
       async () => {
-        const got = await this.d.hub!.conversations({ limit: S.PAGE_ROWS + 1, until: oldest ?? undefined })
+        const got = await this.d.hub!.conversations({ limit: S.PAGE_ROWS + 1 + again, until: oldest ?? undefined })
         const seen = new Set(have.flat().map((c) => c.id))
         const fresh = got.filter((c) => !seen.has(c.id))
         return {
           name: 'conversations',
           pages: [...have, fresh.slice(0, S.PAGE_ROWS)],
-          more: [...more, got.length > S.PAGE_ROWS],
+          more: [...more, fresh.length > S.PAGE_ROWS],
           page: have.length,
         }
       },
@@ -347,8 +351,8 @@ export class GlassesApp {
         const c = await this.d.hub!.conversation(id)
         // Not summarized yet (a fresh recording): show what was said instead.
         const said = c.summary ? [] : await this.d.hub!.transcript(id).catch(() => [])
-        const title = c.title || 'Conversation'
-        const text = S.conversationText(c, this.now(), said.slice(0, 60), Boolean(c.title) && S.headerShowsAll(title, this.now()))
+        const title = c.title || 'Untitled'
+        const text = S.conversationText(c, this.now(), said.slice(0, 60), S.headerShowsAll(title, this.now()))
         return { ...this.pagesScreen(title, text), back }
       },
       back,
@@ -368,8 +372,9 @@ export class GlassesApp {
   }
 
   /** Shows "Loading…", runs `fetch`, then shows its screen (unless the user moved on). On
-   * failure it says why, and a tap tries again; double tap goes back to `from`. */
-  private async load(title: string, fetch: () => Promise<Screen>, from: Screen = this.screen): Promise<void> {
+   * failure it says why (`failed`: what didn't work, else "Couldn't load …"), and a tap
+   * tries again; double tap goes back to `from`. */
+  private async load(title: string, fetch: () => Promise<Screen>, from: Screen = this.screen, failed?: string): Promise<void> {
     if (from.name === 'loading' || from.name === 'message') from = { name: 'home' }
     await this.go({ name: 'loading', title })
     const ticket = this.busy
@@ -385,9 +390,9 @@ export class GlassesApp {
       await this.go({
         name: 'message',
         title,
-        text: `Couldn't load ${title.toLowerCase()}:\n${msg}`,
+        text: `${failed ?? `Couldn't load ${title.toLowerCase()}`}:\n${msg}`,
         back: from,
-        retry: () => this.load(title, fetch, from),
+        retry: () => this.load(title, fetch, from, failed),
       })
     }
   }
@@ -428,12 +433,7 @@ export class GlassesApp {
       case 'todos':
         return S.todoList(s.lines, s.page, now, rec)
       case 'todo-confirm':
-        return {
-          type: 'text',
-          header: S.header('To-dos', now, rec),
-          body: `Tick off?\n\n□ ${s.line.text}${s.line.list ? `\n\n(${s.line.list})` : ''}`,
-          footer: 'tap done · double-tap cancel',
-        }
+        return S.todoConfirm(s.line, now, rec)
       case 'conversations':
         return S.conversationList(s.pages[s.page] ?? [], s.page, s.more[s.page] ?? false, now, rec)
       case 'record': {
@@ -449,7 +449,7 @@ export class GlassesApp {
       case 'loading':
         return { type: 'text', header: S.header(s.title, now, rec), body: 'Loading…', footer: 'double-tap back' }
       case 'message':
-        return { type: 'text', header: S.header(s.title, now, rec), body: s.text, footer: s.retry ? 'tap try again · double-tap back' : 'tap or double-tap back' }
+        return S.message(s.title, s.text, now, rec, Boolean(s.retry))
     }
   }
 }
