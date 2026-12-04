@@ -18,7 +18,7 @@ import {
   type EvenAppBridge,
   type EvenHubEvent,
 } from '@evenrealities/even_hub_sdk'
-import { BODY_H, BODY_PAD, BODY_Y, FOOTER_H, HEADER_H, W, type View } from './screens'
+import { BODY_H, BODY_PAD, BODY_Y, FOOTER_H, HEADER_H, MAX_LIST, W, capBytes, type View } from './screens'
 
 export type Input =
   | { kind: 'up' }
@@ -108,6 +108,8 @@ export function page(view: View) {
   if (view.type === 'text') {
     return { containerTotalNum: 3, textObject: [hdr, text(BODY, BODY_Y, BODY_H, view.body, 1, BODY_PAD), ftr] }
   }
+  // The firmware rejects the whole list for one row too many or too long: never send one.
+  const items = view.items.slice(0, MAX_LIST).map((i) => capBytes(i))
   const list = new ListContainerProperty({
     xPosition: 0,
     yPosition: BODY_Y,
@@ -121,10 +123,10 @@ export function page(view: View) {
     containerName: BODY.name,
     isEventCapture: 1,
     itemContainer: new ListItemContainerProperty({
-      itemCount: view.items.length,
+      itemCount: items.length,
       itemWidth: 0,
       isItemSelectBorderEn: 1,
-      itemName: view.items,
+      itemName: items,
     }),
   })
   return { containerTotalNum: 3, textObject: [hdr, ftr], listObject: [list] }

@@ -22,6 +22,10 @@ export const BODY_TEXT_W = W - 2 * BODY_PAD
 export const BODY_LINES = Math.floor((BODY_H - 2 * BODY_PAD) / 27) // 8
 export const LIST_TEXT_W = W - 2 * 12 - 8 // list rows pad 12 px a side, keep a margin
 export const MAX_LIST = 20 // the firmware's limit
+/** A list row longer than this (UTF-8 bytes) makes the firmware reject the whole list. */
+export const MAX_ROW_BYTES = 63
+/** Rows of one page of a long list, leaving room for "‹ Previous" and "Next ›". */
+export const PAGE_ROWS = MAX_LIST - 2
 
 export interface ListView {
   type: 'list'
@@ -52,19 +56,91 @@ export function header(title: string, now: Date, rec?: RecStatus | null): string
   return left + ' '.repeat(Math.max(2, Math.floor((room - getTextWidth(left) - rw) / space))) + right
 }
 
+// -------------------------------------------------------------------- lists
+const utf8 = new TextEncoder()
+
+/** `text` cut to `maxBytes` of UTF-8 (whole characters), with "..." when cut. */
+export function capBytes(text: string, maxBytes = MAX_ROW_BYTES): string {
+  if (utf8.encode(text).length <= maxBytes) return text
+  const chars = Array.from(text.replace(/\.\.\.$/, ''))
+  while (chars.length && utf8.encode(chars.join('') + '...').length > maxBytes) chars.pop()
+  return chars.join('').trimEnd() + '...'
+}
+
+/** One list row: one line that fits the row's width and the firmware's byte limit. */
+export function row(text: string): string {
+  return capBytes(fit(text, LIST_TEXT_W))
+}
+
+/** What each row of a list stands for: an item's index, or the page turners. */
+export type Slot = number | 'prev' | 'next'
+
+export function listSlots(count: number, prev: boolean, next: boolean): Slot[] {
+  const slots: Slot[] = prev ? ['prev'] : []
+  for (let i = 0; i < count; i++) slots.push(i)
+  if (next) slots.push('next')
+  return slots
+}
+
+/** The part of a list held in memory that one page shows: all of it when it fits in one
+ * list, else PAGE_ROWS rows a page with "‹ Previous" / "Next ›" rows. */
+export function listWindow(total: number, page: number): { start: number; end: number; prev: boolean; next: boolean; pages: number } {
+  if (total <= MAX_LIST) return { start: 0, end: total, prev: false, next: false, pages: 1 }
+  const pages = Math.ceil(total / PAGE_ROWS)
+  const p = Math.max(0, Math.min(page, pages - 1))
+  const start = p * PAGE_ROWS
+  const end = Math.min(total, start + PAGE_ROWS)
+  return { start, end, prev: p > 0, next: end < total, pages }
+}
+
+function rowsOf(slots: Slot[], item: (i: number) => string, prev: string, next: string): string[] {
+  return slots.map((s) => (s === 'prev' ? prev : s === 'next' ? next : row(item(s))))
+}
+
 // --------------------------------------------------------------------- home
 export const HOME_ITEMS = ['Today', 'Calendar', 'To-dos', 'Conversations', 'Record conversation', 'Voice note'] as const
 export type HomeItem = (typeof HOME_ITEMS)[number]
 
-export function home(now: Date, rec: RecStatus | null, problem?: string | null): ListView {
-  const items: string[] = [...HOME_ITEMS]
-  if (rec && rec.state !== 'idle') items[4] = rec.kind === 'note' ? 'Recording voice note…' : 'Recording…'
+/** What Home's rows say at a glance, from the last fetch (each part unknown until then). */
+export interface HomeInfo {
+  /** The next event today, "14:30 Standup". */
+  next?: string | null
+  /** Open to-dos. */
+  open?: number | null
+}
+
+/** Home's rows and what each one opens. While recording, one row stands for the running
+ * recording instead of the two "start" rows. */
+export function homeEntries(rec: RecStatus | null, info: HomeInfo = {}): { items: string[]; keys: HomeItem[] } {
+  const keys: HomeItem[] = [...HOME_ITEMS]
+  const items: string[] = keys.map((k) => {
+    if (k === 'Today' && info.next) return `Today · next ${info.next}`
+    if (k === 'To-dos' && typeof info.open === 'number') return `To-dos (${info.open})`
+    return k
+  })
+  if (rec && rec.state !== 'idle') {
+    keys.splice(4, 2, rec.kind === 'note' ? 'Voice note' : 'Record conversation')
+    items.splice(4, 2, `● Recording ${rec.kind === 'note' ? 'voice note' : 'conversation'}`)
+  }
+  return { items: items.map(row), keys }
+}
+
+export function home(now: Date, rec: RecStatus | null, info: HomeInfo = {}): ListView {
   return {
     type: 'list',
     header: header('Athena', now, rec),
-    items,
-    footer: fit(problem ? `! ${problem}` : 'tap open · double-tap exit', W - 16),
+    items: homeEntries(rec, info).items,
+    footer: 'tap open · double-tap exit',
   }
+}
+
+/** The next event still to start today, for Home's Today row. */
+export function nextEventLabel(events: CalendarEvent[], now: Date): string | null {
+  const next = events
+    .map((e) => ({ e, s: eventStart(e) }))
+    .filter((x): x is { e: CalendarEvent; s: Date } => x.s !== null && !isAllDay(x.e) && dayKey(x.s) === dayKey(now) && x.s >= now)
+    .sort((a, b) => a.s.getTime() - b.s.getTime())[0]
+  return next ? `${hhmm(next.s)} ${oneLine(str(next.e.summary) || '(no title)')}` : null
 }
 
 export function notPaired(origin: string): TextView {
@@ -96,8 +172,10 @@ export function pageFooter(page: number, total: number, extra = 'double-tap back
 export function todayText(opts: {
   now: Date
   insight: Record<string, unknown> | null
-  events: CalendarEvent[]
-  todos: TodoLine[]
+  /** null: the calendar couldn't be loaded (not the same as an empty day). */
+  events: CalendarEvent[] | null
+  /** null: the to-dos couldn't be loaded. */
+  todos: TodoLine[] | null
   latest: Conversation | null
 }): string {
   const { now } = opts
@@ -110,15 +188,23 @@ export function todayText(opts: {
     if (t) out.push(`• ${oneLine(t)}`)
   }
   if (focus.length) out.push('')
-  const today = opts.events.filter((e) => {
-    const s = eventStart(e)
-    return s && dayKey(s) === dayKey(now) && (eventEnd(e) ?? s) >= now
-  })
-  out.push(today.length ? 'Next today:' : 'Nothing more on the calendar today.')
-  for (const e of today.slice(0, 4)) out.push(`  ${eventLine(e)}`)
-  const open = opts.todos.filter((t) => !t.done)
-  out.push('', open.length ? `${open.length} open to-do${open.length === 1 ? '' : 's'}:` : 'No open to-dos.')
-  for (const t of open.slice(0, 3)) out.push(`  □ ${oneLine(t.text)}`)
+  if (opts.events === null) {
+    out.push("Couldn't load the calendar.")
+  } else {
+    const today = opts.events.filter((e) => {
+      const s = eventStart(e)
+      return s && dayKey(s) === dayKey(now) && (eventEnd(e) ?? s) >= now
+    })
+    out.push(today.length ? 'Next today:' : 'Nothing more on the calendar today.')
+    for (const e of today.slice(0, 4)) out.push(`  ${eventLine(e)}`)
+  }
+  if (opts.todos === null) {
+    out.push('', "Couldn't load the to-dos.")
+  } else {
+    const open = opts.todos.filter((t) => !t.done)
+    out.push('', open.length ? `${open.length} open to-do${open.length === 1 ? '' : 's'}:` : 'No open to-dos.')
+    for (const t of open.slice(0, 3)) out.push(`  □ ${oneLine(t.text)}`)
+  }
   if (opts.latest) out.push('', `Last recorded: ${oneLine(opts.latest.title || 'untitled')} (${when(parseTime(opts.latest.started_at) ?? now, now)})`)
   return out.join('\n')
 }
@@ -188,13 +274,23 @@ export function todoLines(notes: TodoNote[], items: ActionItem[]): TodoLine[] {
     .map((i) => ({ text: str(i.title) || i.text, done: false, source: 'athena' as const, itemId: i.id }))
 }
 
-export function todoList(lines: TodoLine[], now: Date, rec: RecStatus | null): ListView {
-  const shown = lines.slice(0, MAX_LIST)
+/** The rows of one page of to-dos and what each stands for (an index into `lines`). */
+export function todoSlots(lines: TodoLine[], page: number): Slot[] {
+  const w = listWindow(lines.length, page)
+  return listSlots(w.end - w.start, w.prev, w.next).map((s) => (typeof s === 'number' ? s + w.start : s))
+}
+
+export function todoList(lines: TodoLine[], page: number, now: Date, rec: RecStatus | null): ListView {
+  const w = listWindow(lines.length, page)
+  const open = lines.filter((l) => !l.done).length
+  const where = w.pages > 1 ? ` · ${Math.floor(w.start / PAGE_ROWS) + 1}/${w.pages}` : ''
   return {
     type: 'list',
-    header: header(`To-dos (${lines.filter((l) => !l.done).length})`, now, rec),
-    items: shown.length ? shown.map((l) => fit(`${l.done ? '■' : '□'} ${l.text}`, LIST_TEXT_W)) : ['Nothing to do'],
-    footer: shown.length ? 'tap tick off · double-tap back' : 'double-tap back',
+    header: header(`To-dos (${open})${where}`, now, rec),
+    items: lines.length
+      ? rowsOf(todoSlots(lines, page), (i) => `${lines[i].done ? '■' : '□'} ${lines[i].text}`, '‹ Previous', 'Next ›')
+      : ['Nothing to do'],
+    footer: lines.length ? 'tap tick off · double-tap back' : 'double-tap back',
   }
 }
 
@@ -202,24 +298,34 @@ export function todoList(lines: TodoLine[], now: Date, rec: RecStatus | null): L
 export function conversationRow(c: Conversation, now: Date): string {
   const at = parseTime(c.started_at)
   const mark = c.kind === 'note' ? '♪ ' : ''
-  return fit(`${at ? `${when(at, now)} · ` : ''}${mark}${c.title || 'Untitled'}`, LIST_TEXT_W)
+  return row(`${at ? `${when(at, now)} · ` : ''}${mark}${c.title || 'Untitled'}`)
 }
 
-export function conversationList(convs: Conversation[], now: Date, rec: RecStatus | null, more: boolean): ListView {
-  const rows = convs.slice(0, more ? MAX_LIST - 1 : MAX_LIST).map((c) => conversationRow(c, now))
-  if (more) rows.push('Older…')
+/** One page of conversations (at most PAGE_ROWS), "‹ Newer" on every page but the first,
+ * "Older ›" when the hub has more. */
+export function conversationSlots(convs: Conversation[], page: number, more: boolean): Slot[] {
+  return listSlots(Math.min(convs.length, PAGE_ROWS), page > 0, more)
+}
+
+export function conversationList(convs: Conversation[], page: number, more: boolean, now: Date, rec: RecStatus | null): ListView {
+  const slots = conversationSlots(convs, page, more)
   return {
     type: 'list',
-    header: header('Conversations', now, rec),
-    items: rows.length ? rows : ['No conversations yet'],
+    header: header(page > 0 ? `Conversations  p. ${page + 1}` : 'Conversations', now, rec),
+    items: slots.length ? rowsOf(slots, (i) => conversationRow(convs[i], now), '‹ Newer', 'Older ›') : ['No conversations yet'],
     footer: 'tap read · double-tap back',
   }
 }
 
+/** Whether the header shows `title` whole (then a page needn't repeat it). */
+export function headerShowsAll(title: string, now: Date): boolean {
+  return header(title, now).startsWith(oneLine(title) + ' ')
+}
+
 /** A conversation: its summary, key points and to-dos; before Athena has summarized it
  * (a fresh recording), what was said (`transcript`), so it can be read right away. */
-export function conversationText(c: Conversation, now: Date, transcript: Segment[] = []): string {
-  const out: string[] = [oneLine(c.title || 'Untitled')]
+export function conversationText(c: Conversation, now: Date, transcript: Segment[] = [], titleInHeader = false): string {
+  const out: string[] = titleInHeader ? [] : [oneLine(c.title || 'Untitled')]
   const s = parseTime(c.started_at)
   const e = parseTime(c.ended_at)
   if (s) out.push(`${dayLabel(s, now)} ${hhmm(s)}${e ? ` · ${duration((e.getTime() - s.getTime()) / 1000)}` : ''}`)
@@ -261,8 +367,11 @@ function peopleOf(c: Conversation): string[] {
 }
 
 // ---------------------------------------------------------------- recording
-export function recordText(st: RecStatus, kind: 'conversation' | 'note'): string {
+/** The Record screen. `started`: a recording was started from this visit of the screen,
+ * so its result (saved, or why it stopped) is shown; otherwise an idle screen is fresh. */
+export function recordText(st: RecStatus, kind: 'conversation' | 'note', started = true): string {
   const what = kind === 'note' ? 'Voice note' : 'Conversation'
+  if (st.state === 'idle' && !started) return [`${what}`, '', 'Tap to start recording.'].join('\n')
   if (st.state === 'recording') {
     return [
       `● Recording ${what.toLowerCase()}`,
@@ -279,9 +388,11 @@ export function recordText(st: RecStatus, kind: 'conversation' | 'note'): string
   return [`${what}`, '', st.message ? oneLine(st.message) : 'Tap to start recording.'].join('\n')
 }
 
-export function recordFooter(st: RecStatus): string {
+export function recordFooter(st: RecStatus, started = true): string {
   if (st.state === 'recording') return 'tap stop & save · double-tap back'
   if (st.state === 'finishing') return 'saving… · double-tap back'
+  if (started && st.done) return 'tap or double-tap back'
+  if (started && st.message) return 'tap try again · double-tap back'
   return 'tap record · double-tap back'
 }
 

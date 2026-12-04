@@ -153,6 +153,7 @@ describe('GlassesApp', () => {
     expect(app.current).toBe('home')
     expect(recorder.status.state).toBe('recording')
     expect((display.last as { header: string }).header).toContain('● REC')
+    expect((display.last as { items: string[] }).items[4]).toBe('● Recording conversation')
     await app.handle({ kind: 'select', index: 4 })
     await app.handle({ kind: 'click' }) // stop
     expect(recorder.status.state).toBe('idle')
@@ -171,18 +172,129 @@ describe('GlassesApp', () => {
     expect(chunks[0].kind).toBe('note')
   })
 
-  it('shows why a screen could not load, and the problem on Home', async () => {
+  it('shows why a screen could not load, and a tap tries again', async () => {
+    let fail = true
     const { app, display } = make({
       calendarEvents: async () => {
-        throw new Error('the hub refused the token: pair again')
+        if (fail) throw new Error('the hub refused the token: pair again')
+        return []
       },
     })
     await app.start()
     await app.handle({ kind: 'select', index: 1 })
     expect(app.current).toBe('message')
     expect((display.last as { body: string }).body).toContain('pair again')
+    expect((display.last as { footer: string }).footer).toContain('tap try again')
+    await app.handle({ kind: 'click' }) // still failing: the same screen again
+    expect(app.current).toBe('message')
+    fail = false
+    await app.handle({ kind: 'click' })
+    expect(app.current).toBe('pages')
+    expect((display.last as { body: string }).body).toContain('Nothing on the calendar')
+    await app.handle({ kind: 'double' })
+    expect(app.current).toBe('home')
+    expect((display.last as { footer: string }).footer).toBe('tap open · double-tap exit')
+  })
+
+  it("says Today couldn't load when the hub can't be reached, not an empty day", async () => {
+    const down = async () => {
+      throw new Error("can't reach the hub (Failed to fetch)")
+    }
+    const { app, display } = make({ calendarEvents: down, todos: down, actionItems: down, insight: down, conversations: down })
+    await app.start()
+    await app.handle({ kind: 'select', index: 0 })
+    expect(app.current).toBe('message')
+    expect((display.last as { body: string }).body).toContain("Couldn't load today")
+    expect((display.last as { body: string }).body).toContain("can't reach the hub")
+  })
+
+  it('pages through conversations with Older and Newer rows', async () => {
+    const all = Array.from({ length: 40 }, (_, i) => ({ id: `c${i}`, title: `T${i}`, started_at: new Date(NOW.getTime() - i * 3600_000).toISOString() }))
+    const asked: unknown[] = []
+    const opened: string[] = []
+    const { app, display } = make({
+      conversation: async (id) => (opened.push(id), { id, title: id, summary: 'x' }),
+      conversations: async (o) => {
+        asked.push(o)
+        const until = o?.until
+        return all.filter((c) => !until || c.started_at < until).slice(0, o?.limit ?? 20)
+      },
+    })
+    await app.start()
+    await app.handle({ kind: 'select', index: 3 })
+    let items = (display.last as { items: string[] }).items
+    expect(items.length).toBe(19)
+    expect(items[18]).toBe('Older ›')
+    await app.handle({ kind: 'select', index: 18 })
+    items = (display.last as { items: string[] }).items
+    expect(items[0]).toBe('‹ Newer')
+    expect(items[1]).toContain('T18')
+    await app.handle({ kind: 'select', index: 0 }) // newer: from memory, no hub call
+    const calls = asked.length
+    expect((display.last as { items: string[] }).items[0]).toContain('T0')
+    await app.handle({ kind: 'select', index: 18 }) // older again: from memory too
+    expect(asked.length).toBe(calls)
+    await app.handle({ kind: 'select', index: 2 }) // opens T19
+    expect(app.current).toBe('pages')
+    expect(opened).toEqual(['c19'])
+    await app.handle({ kind: 'double' })
+    expect((display.last as { items: string[] }).items[0]).toBe('‹ Newer') // back on the same page
+  })
+
+  it('pages a long to-do list and ticks off on the second page', async () => {
+    const items = Array.from({ length: 25 }, (_, i) => ({ text: `Task ${i}`, done: false }))
+    const { app, display, calls } = make({ todos: async () => [{ id: 'n1', title: 'Work', items }] })
+    await app.start()
+    await app.handle({ kind: 'select', index: 2 })
+    expect((display.last as { items: string[] }).items[18]).toBe('Next ›')
+    await app.handle({ kind: 'select', index: 18 })
+    expect((display.last as { items: string[] }).items[0]).toBe('‹ Previous')
+    await app.handle({ kind: 'select', index: 1 }) // Task 18
+    expect((display.last as { body: string }).body).toContain('Task 18')
+    await app.handle({ kind: 'click' })
+    expect(calls).toContain('toggle n1 18 true')
+    expect((display.last as { items: string[] }).items[1]).toBe('■ Task 18') // still on page 2
+  })
+
+  it('a tap on a saved recording goes back instead of starting another', async () => {
+    const { app, recorder } = make()
+    await app.start()
+    await app.handle({ kind: 'select', index: 5 })
+    await app.handle({ kind: 'click' })
+    for (let i = 0; i < 12; i++) await app.handle({ kind: 'audio', pcm: new Uint8Array(3200) })
+    await app.handle({ kind: 'click' }) // stop
+    expect(recorder.status.done).toBe(true)
     await app.handle({ kind: 'click' })
     expect(app.current).toBe('home')
-    expect((display.last as { footer: string }).footer).toContain('pair again')
+    expect(recorder.status.state).toBe('idle')
+    await app.handle({ kind: 'select', index: 5 }) // a fresh screen records again
+    expect((app.view() as { body: string }).body).toContain('Tap to start')
+    await app.handle({ kind: 'click' })
+    expect(recorder.status.state).toBe('recording')
+  })
+
+  it('home shows the next event and open to-dos once fetched', async () => {
+    const { app, display } = make()
+    await app.start()
+    await new Promise((r) => setTimeout(r, 0))
+    const items = (display.last as { items: string[] }).items
+    expect(items[0]).toBe('Today · next 16:00 Dentist')
+    expect(items[2]).toBe('To-dos (1)')
+  })
+
+  it('refreshes an open Today page after a few minutes', async () => {
+    let now = NOW
+    let headline = 'A calm day.'
+    const display = new FakeDisplay()
+    const { hub } = fakeHub({ insight: async () => ({ headline }) })
+    const app = new GlassesApp({ display, hub, recorder: null, now: () => now, exit: () => {}, log: () => {} })
+    await app.start()
+    await app.handle({ kind: 'select', index: 0 })
+    headline = 'Busy afternoon.'
+    await app.tick()
+    expect((display.last as { body: string }).body).toContain('A calm day.')
+    now = new Date(NOW.getTime() + 6 * 60_000)
+    await app.tick()
+    expect((display.last as { body: string }).body).toContain('Busy afternoon.')
   })
 })
