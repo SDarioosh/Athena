@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { getTextWidth, measureTextWrap } from '@evenrealities/pretext'
 import { OsEventTypeList, type EvenHubEvent } from '@evenrealities/even_hub_sdk'
 import * as S from '../src/screens'
-import { paginate, wrap } from '../src/text'
+import { clampLines, paginate, wrap } from '../src/text'
 import { needsRebuild, page, toInput } from '../src/glasses'
 import type { RecStatus } from '../src/recorder'
 
@@ -25,6 +25,19 @@ describe('text', () => {
 
   it('never makes zero pages', () => {
     expect(paginate('', 500, 8)).toEqual([''])
+  })
+  it("doesn't end a page with a heading whose lines are on the next page", () => {
+    const text = ['one', 'two', 'three', 'four', 'five', 'six', '', 'Key points:', '• a', '• b'].join('\n')
+    const pages = paginate(text, S.BODY_TEXT_W, 8)
+    expect(pages[0].split('\n').pop()).toBe('six')
+    expect(pages[1].startsWith('Key points:')).toBe(true)
+  })
+
+  it('clamps text to a number of lines, marking the cut', () => {
+    const t = clampLines('word '.repeat(200), S.BODY_TEXT_W, 3)
+    expect(t.split('\n').length).toBe(3)
+    expect(t.endsWith('...')).toBe(true)
+    expect(clampLines('short', S.BODY_TEXT_W, 3)).toBe('short')
   })
 })
 
@@ -54,6 +67,34 @@ describe('screens', () => {
     ]
     expect(S.nextEventLabel(events, NOW)).toBe('15:00 Soon')
     expect(S.nextEventLabel([], NOW)).toBeNull()
+  })
+
+  it('Today lists the day in time order, all-day events too, one line each', () => {
+    const at = (h: number) => new Date(2026, 11, 3, h, 0).toISOString()
+    const events = [
+      { summary: 'Late', dtstart: at(20) },
+      { summary: 'Soon', dtstart: at(15) },
+      { summary: 'Birthday', dtstart: '2026-12-03', all_day: true },
+      { summary: 'Trip', dtstart: '2026-12-02', dtend: '2026-12-05', all_day: true },
+      { summary: 'A very long dinner with friends at the restaurant down by the harbour wall', dtstart: at(18), location: 'Harbour' },
+      { summary: 'Later still', dtstart: at(21) },
+      { summary: 'Last', dtstart: at(22) },
+    ]
+    const t = S.todayText({ now: NOW, insight: null, events, todos: [], latest: null })
+    const lines = t.split('\n')
+    const i = lines.indexOf('Next today:')
+    expect(lines.slice(i + 1, i + 4)).toEqual(['  all day  Trip', '  all day  Birthday', '  15:00  Soon'])
+    expect(lines[i + 4]).toMatch(/^ {2}18:00 {2}A very long dinner.*\.\.\.$/)
+    expect(lines[i + 5]).toBe('  + 3 more under Calendar')
+    for (const l of lines) expect(measureTextWrap(l || ' ', S.BODY_TEXT_W).lineCount).toBe(1)
+  })
+
+  it('cuts a long to-do on the confirm screen to fit', () => {
+    const line: S.TodoLine = { text: 'Send the planning deck '.repeat(30), done: false, source: 'hub', noteId: 'n', index: 0, list: 'Work' }
+    const v = S.todoConfirm(line, NOW, null)
+    expect(v.body.split('\n').length).toBeLessThanOrEqual(S.BODY_LINES)
+    expect(v.body.endsWith('(Work)')).toBe(true)
+    expect(S.message('To-dos', 'x '.repeat(2000), NOW, null, true).body.split('\n').length).toBe(S.BODY_LINES)
   })
 
   it('keeps every list row within the firmware limit of 63 bytes', () => {

@@ -217,7 +217,7 @@ describe('GlassesApp', () => {
       conversations: async (o) => {
         asked.push(o)
         const until = o?.until
-        return all.filter((c) => !until || c.started_at < until).slice(0, o?.limit ?? 20)
+        return all.filter((c) => !until || c.started_at <= until).slice(0, o?.limit ?? 20) // the hub's until is inclusive
       },
     })
     await app.start()
@@ -239,6 +239,48 @@ describe('GlassesApp', () => {
     expect(opened).toEqual(['c19'])
     await app.handle({ kind: 'double' })
     expect((display.last as { items: string[] }).items[0]).toBe('‹ Newer') // back on the same page
+  })
+
+  it('shows no Older row when the last page is exactly full', async () => {
+    // 36 conversations = two full pages; the hub's `until` includes the oldest one shown.
+    const all = Array.from({ length: 36 }, (_, i) => ({ id: `c${i}`, title: `T${i}`, started_at: new Date(NOW.getTime() - i * 3600_000).toISOString() }))
+    const { app, display } = make({
+      conversations: async (o) => all.filter((c) => !o?.until || c.started_at <= o.until).slice(0, o?.limit ?? 20),
+    })
+    await app.start()
+    await app.handle({ kind: 'select', index: 3 })
+    await app.handle({ kind: 'select', index: 18 })
+    const items = (display.last as { items: string[] }).items
+    expect(items[0]).toBe('‹ Newer')
+    expect(items[18]).toContain('T35')
+    expect(items).not.toContain('Older ›')
+  })
+
+  it("doesn't mark a to-do done when the hub refuses to tick it off", async () => {
+    let ok = false
+    const { app, display } = make({ toggleTodo: async () => ok })
+    await app.start()
+    await app.handle({ kind: 'select', index: 2 })
+    await app.handle({ kind: 'select', index: 0 })
+    await app.handle({ kind: 'click' })
+    expect(app.current).toBe('message')
+    expect((display.last as { body: string }).body).toContain("Couldn't tick it off")
+    await app.handle({ kind: 'double' })
+    expect((display.last as { items: string[] }).items).toEqual(['□ Milk'])
+    await app.handle({ kind: 'select', index: 0 })
+    ok = true
+    await app.handle({ kind: 'click' })
+    expect((display.last as { items: string[] }).items).toEqual(['■ Milk'])
+  })
+
+  it('names an untitled conversation once, in the header', async () => {
+    const { app, display } = make({ conversation: async (id) => ({ id, title: '', summary: 'We talked.', started_at: NOW.toISOString() }) })
+    await app.start()
+    await app.handle({ kind: 'select', index: 3 })
+    await app.handle({ kind: 'select', index: 0 })
+    const v = display.last as { header: string; body: string }
+    expect(v.header.startsWith('Untitled ')).toBe(true)
+    expect(v.body).not.toContain('Untitled')
   })
 
   it('pages a long to-do list and ticks off on the second page', async () => {

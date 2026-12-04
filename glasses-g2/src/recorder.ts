@@ -60,6 +60,7 @@ export class Recorder {
   private startedAt = new Date(0)
   private queue: Chunk[] = []
   private pumping: Promise<void> | null = null
+  private reason: string | null = null // why this recording stopped, when it was not Stop
   private readonly o: Required<Omit<RecorderOptions, 'onStatus'>> & Pick<RecorderOptions, 'onStatus'>
 
   constructor(
@@ -88,6 +89,7 @@ export class Recorder {
     this.st = { ...blank(), state: 'recording', kind, sessionId: sessionId(this.o.device, this.startedAt) }
     this.buf = []
     this.bufBytes = this.sampleBytes = this.chunkStartBytes = this.sequence = 0
+    this.reason = null
     this.emit()
     let ok = false
     try {
@@ -120,7 +122,7 @@ export class Recorder {
   async stop(reason: string | null = null): Promise<void> {
     if (this.st.state !== 'recording') return this.pumping ?? undefined
     this.st.state = 'finishing'
-    if (reason) this.st.message = reason
+    if (reason) this.st.message = this.reason = reason
     this.emit()
     try {
       await this.mic.close()
@@ -135,7 +137,7 @@ export class Recorder {
     const id = this.st.sessionId
     let ended = this.sequence > 0 && this.queue.length === 0
     if (id && this.sequence > 0) {
-      ended = (await this.withRetry(() => this.hub.endSession(id), 'end')) && ended
+      ended = (await this.withRetry(() => this.hub.endSession(id), 'saving')) && ended
     }
     this.st = { ...this.st, state: 'idle', queued: 0, done: ended && this.st.sent === this.sequence }
     if (this.sequence === 0 && !this.st.message) this.st.message = 'nothing recorded'
@@ -183,7 +185,7 @@ export class Recorder {
       let answer: ChunkAnswer | null = null
       const ok = await this.withRetry(async () => {
         answer = await this.hub.uploadChunk(c)
-      }, `chunk ${c.sequence}`)
+      }, `part ${c.sequence + 1}`)
       this.queue.shift()
       if (ok) this.st.sent++
       this.st.queued = this.queue.length
@@ -199,14 +201,20 @@ export class Recorder {
    * up to 30 s), false on a final refusal. */
   private async withRetry(fn: () => Promise<void>, what: string): Promise<boolean> {
     let wait = 2000
+    // Once it works, this call's own problem is forgotten; a stop reason stays.
+    const before = this.st.message
+    let mine: string | null = null
     for (let attempt = 0; ; attempt++) {
       try {
         await fn()
-        if (attempt > 0 && this.st.state === 'recording') this.st.message = null
+        if (mine !== null && this.st.message === mine) {
+          this.st.message = this.reason ?? before
+          this.emit()
+        }
         return true
       } catch (e) {
         const err = e instanceof HubError ? e : new HubError(0, String(e))
-        this.st.message = `${what}: ${err.message}`
+        this.st.message = mine = `${what}: ${err.message}${err.retryable ? ', trying again' : ''}`
         this.emit()
         if (!err.retryable) return false
         await this.o.sleep(wait)

@@ -10,7 +10,7 @@ import type { ActionItem, CalendarEvent, Conversation, Segment, TodoNote } from 
 import type { RecStatus } from './recorder'
 import { clock, dayKey, dayLabel, duration, hhmm, parseTime, when } from './format'
 import { getTextWidth } from '@evenrealities/pretext'
-import { fit, oneLine, paginate } from './text'
+import { clampLines, fit, fitLine, oneLine, paginate } from './text'
 
 export const W = 576
 export const HEADER_H = 32
@@ -185,31 +185,51 @@ export function todayText(opts: {
   const focus = Array.isArray(opts.insight?.focus) ? (opts.insight!.focus as Record<string, unknown>[]) : []
   for (const f of focus.slice(0, 3)) {
     const t = str(f.title) || str(f.why)
-    if (t) out.push(`• ${oneLine(t)}`)
+    if (t) out.push(fitLine(`• ${oneLine(t)}`, BODY_TEXT_W))
   }
   if (focus.length) out.push('')
   if (opts.events === null) {
     out.push("Couldn't load the calendar.")
   } else {
-    const today = opts.events.filter((e) => {
-      const s = eventStart(e)
-      return s && dayKey(s) === dayKey(now) && (eventEnd(e) ?? s) >= now
-    })
+    const today = sortedEvents(opts.events).filter(({ e, s }) => (isAllDay(e) ? allDayOn(e, s, now) : dayKey(s) === dayKey(now) && (eventEnd(e) ?? s) >= now))
     out.push(today.length ? 'Next today:' : 'Nothing more on the calendar today.')
-    for (const e of today.slice(0, 4)) out.push(`  ${eventLine(e)}`)
+    for (const { e } of today.slice(0, TODAY_ROWS)) out.push(fitLine(`  ${eventLine(e)}`, BODY_TEXT_W))
+    if (today.length > TODAY_ROWS) out.push(`  + ${today.length - TODAY_ROWS} more under Calendar`)
   }
   if (opts.todos === null) {
     out.push('', "Couldn't load the to-dos.")
   } else {
     const open = opts.todos.filter((t) => !t.done)
     out.push('', open.length ? `${open.length} open to-do${open.length === 1 ? '' : 's'}:` : 'No open to-dos.')
-    for (const t of open.slice(0, 3)) out.push(`  □ ${oneLine(t.text)}`)
+    for (const t of open.slice(0, 3)) out.push(fitLine(`  □ ${oneLine(t.text)}`, BODY_TEXT_W))
   }
-  if (opts.latest) out.push('', `Last recorded: ${oneLine(opts.latest.title || 'untitled')} (${when(parseTime(opts.latest.started_at) ?? now, now)})`)
+  if (opts.latest) {
+    const at = parseTime(opts.latest.started_at)
+    out.push('', fitLine(`Last recorded: ${at ? `${when(at, now)} · ` : ''}${opts.latest.title || 'Untitled'}`, BODY_TEXT_W))
+  }
   return out.join('\n')
 }
 
 // ----------------------------------------------------------------- calendar
+/** Events of Today's "Next today" (the rest are under Calendar). */
+const TODAY_ROWS = 4
+
+/** Events with a start, earliest first; all-day events first on their day. */
+function sortedEvents(events: CalendarEvent[]): { e: CalendarEvent; s: Date }[] {
+  return events
+    .map((e) => ({ e, s: eventStart(e) }))
+    .filter((x): x is { e: CalendarEvent; s: Date } => x.s !== null)
+    .sort((a, b) => a.s.getTime() - b.s.getTime() || Number(isAllDay(b.e)) - Number(isAllDay(a.e)))
+}
+
+/** An all-day event covers `now`'s day: it starts that day, or it started before and its
+ * (exclusive) end date is later. */
+function allDayOn(e: CalendarEvent, s: Date, now: Date): boolean {
+  if (dayKey(s) === dayKey(now)) return true
+  const end = eventEnd(e)
+  return s < now && end !== null && end > now
+}
+
 export function eventStart(e: CalendarEvent): Date | null {
   return parseTime(e.dtstart ?? e.start)
 }
@@ -227,10 +247,7 @@ function eventLine(e: CalendarEvent): string {
 }
 
 export function calendarText(events: CalendarEvent[], now: Date): string {
-  const sorted = events
-    .map((e) => ({ e, s: eventStart(e) }))
-    .filter((x): x is { e: CalendarEvent; s: Date } => x.s !== null)
-    .sort((a, b) => a.s.getTime() - b.s.getTime())
+  const sorted = sortedEvents(events)
   if (!sorted.length) return 'Nothing on the calendar this week.'
   const out: string[] = []
   let day = ''
@@ -380,12 +397,16 @@ export function recordText(st: RecStatus, kind: 'conversation' | 'note', started
       level(st.levelDb),
       '',
       `${st.sent} part${st.sent === 1 ? '' : 's'} sent${st.queued ? ` · ${st.queued} waiting` : ''}`,
-      st.message ? oneLine(st.message) : '',
+      st.message ? fit(st.message, BODY_TEXT_W) : '',
     ].join('\n')
   }
-  if (st.state === 'finishing') return [`■ Saving ${what.toLowerCase()}…`, '', clock(st.seconds), '', `${st.sent} sent · ${st.queued} waiting`].join('\n')
-  if (st.done) return [`${what} saved: ${clock(st.seconds)}`, '', 'Athena is transcribing and summarizing it; it shows under Conversations in a few minutes.', st.message ? `\n${oneLine(st.message)}` : ''].join('\n')
-  return [`${what}`, '', st.message ? oneLine(st.message) : 'Tap to start recording.'].join('\n')
+  if (st.state === 'finishing') {
+    return [`■ Saving ${what.toLowerCase()}…`, '', clock(st.seconds), '', `${st.sent} sent · ${st.queued} waiting`, st.message ? fit(st.message, BODY_TEXT_W) : ''].join('\n')
+  }
+  if (st.done) {
+    return [`${what} saved: ${clock(st.seconds)}`, '', 'Athena is transcribing and summarizing it; it shows under Conversations in a few minutes.', st.message ? `\n${fit(st.message, BODY_TEXT_W)}` : ''].join('\n')
+  }
+  return [`${what}`, '', st.message ? clampLines(st.message, BODY_TEXT_W, 4) : 'Tap to start recording.'].join('\n')
 }
 
 export function recordFooter(st: RecStatus, started = true): string {
@@ -394,6 +415,28 @@ export function recordFooter(st: RecStatus, started = true): string {
   if (started && st.done) return 'tap or double-tap back'
   if (started && st.message) return 'tap try again · double-tap back'
   return 'tap record · double-tap back'
+}
+
+// ------------------------------------------------------------ small screens
+/** "Tick off?" with the to-do (cut to fit the screen) and its list. */
+export function todoConfirm(line: TodoLine, now: Date, rec: RecStatus | null): TextView {
+  const list = line.list ? `\n\n(${fit(line.list, BODY_TEXT_W - 20)})` : ''
+  return {
+    type: 'text',
+    header: header('To-dos', now, rec),
+    body: `Tick off?\n\n${clampLines(`□ ${oneLine(line.text)}`, BODY_TEXT_W, BODY_LINES - (list ? 4 : 2))}${list}`,
+    footer: 'tap done · double-tap cancel',
+  }
+}
+
+/** A screen that says something (why a screen couldn't load), cut to fit one page. */
+export function message(title: string, text: string, now: Date, rec: RecStatus | null, retry: boolean): TextView {
+  return {
+    type: 'text',
+    header: header(title, now, rec),
+    body: clampLines(text, BODY_TEXT_W, BODY_LINES),
+    footer: retry ? 'tap try again · double-tap back' : 'tap or double-tap back',
+  }
 }
 
 /** A 20-step level meter, -60..0 dBFS. */
