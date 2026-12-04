@@ -116,7 +116,7 @@ def body(v: dict) -> str:
 def home(sim: Sim) -> None:
     """Back to Home: double taps until the list of six entries shows."""
     for _ in range(4):
-        if sim.views and sim.views[-1].get("items", [None])[0] == "Today":
+        if sim.views and (sim.views[-1].get("items") or [""])[0].startswith("Today"):
             return
         sim.act("double_click", 1.0)
         sim.console()
@@ -147,15 +147,22 @@ def main() -> int:
     check(sim._req("GET", "/api/ping").strip() in (b"pong", b'"pong"'), "simulator answers")
     sim.wait_log("ATHENA_G2_READY", 90)
     v = sim.wait_for(lambda v: v.get("type") == "list", "home")
-    check(v["items"][:4] == ["Today", "Calendar", "To-dos", "Conversations"],
+    # The Today and To-dos rows gain "· next 14:30 Standup" and "(3)" once fetched.
+    check([i.split(" ")[0] for i in v["items"][:4]] == ["Today", "Calendar", "To-dos", "Conversations"],
           "home lists the screens")
     check(lit_pixels(sim.shot("01-home")) > 500, "home is drawn on the glasses")
 
     print("today")
     select(sim, 0)
     v = sim.wait_for(text_view("Today"), "today")
-    check("to-do" in body(v) or "No open" in body(v), "today shows to-dos")
     sim.shot("02-today")
+    text = body(v)
+    while "▼" in v["footer"]:  # the to-dos may be on a later page
+        sim.act("down", 0.6)
+        v = sim.wait_for(text_view("Today"), "next Today page")
+        text += "\n" + body(v)
+    check("Couldn't" not in text, "today loaded every part")
+    check("to-do" in text or "No open" in text, "today shows to-dos")
     home(sim)
 
     print("calendar")
@@ -168,7 +175,7 @@ def main() -> int:
     print("to-dos")
     select(sim, 2)
     v = sim.wait_for(list_view("To-dos"), "to-dos")
-    check(all(i.startswith(("□", "■", "Nothing")) for i in v["items"]), "to-dos are a checklist")
+    check(all(i.startswith(("□", "■", "Nothing", "Next ›")) for i in v["items"]), "to-dos are a checklist")
     sim.shot("04-todos")
     first = v["items"][0]
     if first.startswith("□"):

@@ -38,11 +38,21 @@ on a 404 once, as the phone relay does.
 | tap | open; start or stop recording; tick a to-do off (asks once) |
 | double tap | back; on Home, the system's "exit?" dialog |
 
+Home's rows show the next event today (`Today · next 14:30 Standup`) and the open to-dos
+(`To-dos (3)`), fetched again every 5 minutes; an open Today or Calendar is fetched again
+just as often, and when the Even app comes back to the foreground. A list longer than the
+firmware's 20 rows turns pages with `‹ Previous` / `Next ›` rows (to-dos) or `‹ Newer` /
+`Older ›` rows (conversations). When a screen can't load, it says why and a tap tries again.
+When the hub can't be reached, Today says so instead of showing an empty day. Every list row
+is cut to 63 UTF-8 bytes: the firmware rejects a whole list with one longer row.
+
 Recording: 16 kHz mono PCM from the glasses goes to Athena as 30-second WAV chunks, the same
 format as the Echo, so Athena processes it like any other recording (VAD, whisper,
 diarization, summary). Recording keeps going if you go back to other screens (the header
-shows `● REC 01:23`). It stops when you tap Stop, or when Athena answers `stop` (trailing
-silence, or the longest session). Chunks that can't be sent wait in memory and are retried.
+shows `● REC 01:23`, and Home shows one `● Recording …` row in place of the two record
+rows). It stops when you tap Stop, or when Athena answers `stop` (trailing silence, or the
+longest session). On the "saved" screen a tap goes back, so a stray tap can't start another
+recording. Chunks that can't be sent wait in memory and are retried.
 After about 20 minutes of failed uploads the recording stops, so audio isn't lost without you
 knowing. Voice notes are `kind=note`, so the hub files their to-dos like the watch's.
 
@@ -79,7 +89,7 @@ Unit tests (no glasses, no hub):
 
 ```bash
 npm ci
-npm run typecheck && npm test    # 42 tests: recorder, hub client, screens, navigation
+npm run typecheck && npm test    # 54 tests: recorder, hub client, screens, navigation
 ```
 
 Even's official simulator (`@evenrealities/evenhub-simulator`, installed as a dev
